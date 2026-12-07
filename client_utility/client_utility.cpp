@@ -44,20 +44,31 @@ LRESULT __stdcall CallbackProc(int nCode, WPARAM wParam, LPARAM lParam) {
 
     PKBDLLHOOKSTRUCT key = (PKBDLLHOOKSTRUCT)lParam;
     if (nCode == HC_ACTION && key->vkCode < ARRAYSIZE(isKeyDown)) {
-        // The key chosen in the settings (0 = both Windows keys).
-        const DWORD clickKey = g_sharedMemory->keyboardClickKey;
         // With AltGr (Right Alt on some layouts), Windows also sends a fake Left Ctrl (marked in its scan code).
         const bool isAltGrCtrl = key->vkCode == VK_LCONTROL && (key->scanCode & 0x200);
-        const bool isClickKey = clickKey ? key->vkCode == clickKey && !isAltGrCtrl
-                                         : (key->vkCode == VK_LWIN || key->vkCode == VK_RWIN);
-        if (isClickKey) {
-            bool& isDown = isKeyDown[key->vkCode];
-            // Some keys (eg: F10, Alt) send WM_SYSKEYDOWN.
-            if ((wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) && !isDown) {
-                isDown = true;
+
+        if (!isAltGrCtrl) {
+            if (wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) {
+                isKeyDown[key->vkCode] = true;
+            } else if (wParam == WM_KEYUP || wParam == WM_SYSKEYUP) {
+                isKeyDown[key->vkCode] = false;
+            }
+        }
+
+        // Check if Ctrl, Alt, and Shift (either Left or Right) are currently held down.
+        const bool ctrlHeld = isKeyDown[VK_CONTROL] || isKeyDown[VK_LCONTROL] || isKeyDown[VK_RCONTROL];
+        const bool altHeld = isKeyDown[VK_MENU] || isKeyDown[VK_LMENU] || isKeyDown[VK_RMENU];
+        const bool shiftHeld = isKeyDown[VK_SHIFT] || isKeyDown[VK_LSHIFT] || isKeyDown[VK_RSHIFT];
+        const bool modifiersHeld = ctrlHeld && altHeld && shiftHeld;
+
+        // Trigger only when Ctrl + Alt + Shift are held alongside F5 (VK_F5).
+        static bool comboTriggered = false;
+        if (key->vkCode == VK_F5) {
+            if ((wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN) && modifiersHeld && !comboTriggered) {
+                comboTriggered = true;
                 g_sharedMemory->sendClickEvent = 1;
             } else if (wParam == WM_KEYUP || wParam == WM_SYSKEYUP) {
-                isDown = false;
+                comboTriggered = false;
             }
         }
     }
